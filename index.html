@@ -202,8 +202,7 @@
   <h2>Game Settings 👑</h2>
 
   <label>Number of rounds</label>
-  <input id="totalRounds" type="number"
-         min="1" max="20" value="5">
+  <input id="totalRounds" type="number" readonly>
 
   <label>Prompts per player</label>
   <input id="promptsPerPlayer" type="number"
@@ -506,6 +505,11 @@ async function loadHostSettings() {
 
       settingsRoom = code;
     }
+    if (isHost) {
+  document.getElementById("totalRounds").value =
+    data.players.length *
+    Number(document.getElementById("promptsPerPlayer").value);
+}
 
   } catch (error) {
     console.error(error);
