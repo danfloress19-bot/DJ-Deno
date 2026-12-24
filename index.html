@@ -198,6 +198,27 @@
       </p>
       <h2>Players (<span id="playerCount">0</span>/12)</h2>
 <div id="playerList"></div>
+      <div id="hostSettings" class="hidden">
+  <h2>Game Settings 👑</h2>
+
+  <label>Number of rounds</label>
+  <input id="totalRounds" type="number"
+         min="1" max="20" value="5">
+
+  <label>Prompts per player</label>
+  <input id="promptsPerPlayer" type="number"
+         min="1" max="10" value="3">
+
+  <label>Rating time (seconds)</label>
+  <input id="ratingSeconds" type="number"
+         min="30" max="600" value="180">
+
+  <button onclick="saveSettings()">
+    Save Settings
+  </button>
+
+  <p id="settingsMessage"></p>
+</div>
 
       <button class="secondary" onclick="goHome()">
         Back to Home
@@ -442,6 +463,94 @@ async function updateLobby() {
 }
 
 setInterval(updateLobby, 3000);
+    let settingsRoom = "";
+let settingsBusy = false;
+
+async function loadHostSettings() {
+  if (!db || !activeCode || settingsBusy) return;
+
+  if (document.getElementById("lobby")
+      .classList.contains("hidden")) {
+    settingsRoom = "";
+    return;
+  }
+
+  settingsBusy = true;
+  const code = activeCode;
+
+  try {
+    const { data, error } = await db.rpc("get_lobby", {
+      p_code: code
+    });
+
+    if (error) throw error;
+    if (activeCode !== code) return;
+
+    const me = data.players.find(p => p.is_you);
+    const panel = document.getElementById("hostSettings");
+
+    const isHost = me && me.is_host &&
+      data.status === "lobby";
+
+    panel.classList.toggle("hidden", !isHost);
+
+    if (isHost && settingsRoom !== code) {
+      document.getElementById("totalRounds").value =
+        data.total_rounds;
+
+      document.getElementById("promptsPerPlayer").value =
+        data.prompts_per_player;
+
+      document.getElementById("ratingSeconds").value =
+        data.rating_seconds;
+
+      settingsRoom = code;
+    }
+
+  } catch (error) {
+    console.error(error);
+  } finally {
+    settingsBusy = false;
+  }
+}
+
+async function saveSettings() {
+  const message =
+    document.getElementById("settingsMessage");
+
+  message.textContent = "Saving...";
+
+  try {
+    const { error } = await db.rpc(
+      "update_room_settings", {
+        p_code: activeCode,
+
+        p_total_rounds: Number(
+          document.getElementById("totalRounds").value
+        ),
+
+        p_prompts_per_player: Number(
+          document.getElementById("promptsPerPlayer").value
+        ),
+
+        p_rating_seconds: Number(
+          document.getElementById("ratingSeconds").value
+        )
+      }
+    );
+
+    if (error) throw error;
+
+    message.textContent = "Settings saved!";
+    message.style.color = "#86efac";
+
+  } catch (error) {
+    message.textContent = error.message;
+    message.style.color = "#fca5a5";
+  }
+}
+
+setInterval(loadHostSettings, 3000);
     function goHome() {
       showScreen("home");
     }
