@@ -217,6 +217,9 @@
   </button>
 
   <p id="settingsMessage"></p>
+        <button onclick="startGame()">
+  Start Game
+</button>
 </div>
 
       <button class="secondary" onclick="goHome()">
@@ -518,6 +521,24 @@ async function loadHostSettings() {
   }
 }
 
+async function startGame() {
+  const message = document.getElementById("settingsMessage");
+
+  try {
+    const { error } = await db.rpc("start_game", {
+      p_code: activeCode
+    });
+
+    if (error) throw error;
+
+    message.textContent = "Game started!";
+    message.style.color = "#86efac";
+
+  } catch (error) {
+    message.textContent = error.message;
+    message.style.color = "#fca5a5";
+  }
+}
 async function saveSettings() {
   const message =
     document.getElementById("settingsMessage");
