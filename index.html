@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -89,8 +90,7 @@ input::placeholder { color: #b8a9c9; }
   margin: 25px 0;
 }
 .hidden { display: none; }
-#message {
-  color: #fca5a5;
+.message {
   overflow-wrap: anywhere;
 }
 .player-row {
@@ -105,6 +105,39 @@ input::placeholder { color: #b8a9c9; }
   display: block;
   margin-top: 16px;
 }
+.prompt-card {
+  background: #ffffff12;
+  border: 1px solid #c084fc60;
+  border-radius: 20px;
+  padding: 25px;
+  margin: 24px 0;
+}
+.prompt-card h2 {
+  font-size: 26px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.progress-track {
+  height: 10px;
+  background: #ffffff15;
+  border-radius: 20px;
+  overflow: hidden;
+  margin: 20px 0 10px;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg,#9333ea,#d8b4fe);
+  transition: width .3s;
+}
+.round-label {
+  color: #d8b4fe;
+  font-size: 15px;
+  font-weight: bold;
+  letter-spacing: 2px;
+}
+.success { color: #86efac; }
+.error { color: #fca5a5; }
 </style>
 </head>
 <body>
@@ -139,7 +172,7 @@ input::placeholder { color: #b8a9c9; }
   <button class="secondary" onclick="goHome()">
     Back
   </button>
-  <p id="message" role="alert"></p>
+  <p id="message" class="message" role="alert"></p>
 </section>
 
 <section id="lobby" class="hidden">
@@ -155,23 +188,16 @@ input::placeholder { color: #b8a9c9; }
 
   <div id="hostSettings" class="hidden">
     <h2>Game Settings 👑</h2>
-
     <label>Number of rounds</label>
     <input id="totalRounds" type="number" readonly>
-
     <label>Prompts per player</label>
     <input id="promptsPerPlayer" type="number"
       min="1" max="10" value="3">
-
     <label>Rating time (seconds)</label>
     <input id="ratingSeconds" type="number"
       min="30" max="600" value="180">
-
-    <button id="saveButton" onclick="saveSettings()">
-      Save Settings
-    </button>
+    <button onclick="saveSettings()">Save Settings</button>
     <p id="settingsMessage"></p>
-
     <button id="startButton" onclick="startGame()">
       Start Game
     </button>
@@ -183,21 +209,82 @@ input::placeholder { color: #b8a9c9; }
 </section>
 
 <section id="promptScreen" class="hidden">
-  <h2>Submit Your Prompts 🎵</h2>
+  <div class="logo">💭</div>
+  <h2>Submit Your Prompts</h2>
   <p>Write your own music challenges.
     Your prompts will remain anonymous.</p>
+
   <div id="promptInputs"></div>
+
   <button id="submitPromptButton" onclick="submitPrompts()">
     Submit Prompts
   </button>
-  <p id="promptMessage"></p>
-  <p id="promptProgress"></p>
+
+  <p id="promptMessage" class="message"></p>
+
+  <div class="progress-track">
+    <div id="promptProgressBar" class="progress-fill"></div>
+  </div>
+
+  <p id="promptProgress">Waiting for players...</p>
 </section>
+
+<section id="songScreen" class="hidden">
+  <div class="round-label" id="roundLabel"></div>
+  <div class="logo">🎵</div>
+  <h2>Pick Your Song</h2>
+
+  <div class="prompt-card">
+    <p>YOUR CHALLENGE</p>
+    <h2 id="currentPrompt"></h2>
+  </div>
+
+  <div id="songForm">
+    <p>Choose the song that best fits this prompt.</p>
+
+    <button class="secondary" onclick="openYouTube()">
+      Search on YouTube ↗
+    </button>
+
+    <input id="songTitle"
+      placeholder="Song title and artist"
+      maxlength="250">
+
+    <input id="songLink"
+      placeholder="Paste YouTube link"
+      autocomplete="off">
+
+    <button id="submitSongButton" onclick="submitSong()">
+      Submit Song
+    </button>
+  </div>
+
+  <p id="songMessage" class="message"></p>
+
+  <div class="progress-track">
+    <div id="songProgressBar" class="progress-fill"></div>
+  </div>
+
+  <p id="songProgress"></p>
+</section>
+
+<section id="readyScreen" class="hidden">
+  <div class="logo">🔥</div>
+  <h2>Everyone Is Ready!</h2>
+  <p>All players have submitted their songs.</p>
+  <div class="prompt-card">
+    <h2 id="readyPrompt"></h2>
+  </div>
+  <p id="readyProgress"></p>
+  <p>Song submissions are complete. Playback and ratings will be added in the next update.</p>
+</section>
+
+<p id="connectionMessage" class="error message"
+  role="alert"></p>
 
 </main>
 
 <script>
-
 const SUPABASE_URL =
   "https://pnqobhmcecndgdeughdw.supabase.co";
 
@@ -208,10 +295,17 @@ let db;
 let mode = "create";
 let selectedAvatar = "😎";
 let activeCode = "";
+let currentScreen = "home";
+let currentRound = 0;
 let lobbyLoading = false;
 let settingsRoom = "";
 let promptRoom = "";
+let songRoom = "";
 let settingsBusy = false;
+let promptBusy = false;
+let songBusy = false;
+let gameStarting = false;
+let latestState = null;
 
 const characters = [
   "😎", "🤡", "👽", "💀",
@@ -219,37 +313,51 @@ const characters = [
   "🦆", "🐷", "😈", "🦖"
 ];
 
+const $ = id => document.getElementById(id);
+
 function showScreen(screen) {
-  ["home", "setup", "lobby", "promptScreen"]
-    .forEach(id => {
-      document.getElementById(id)
-        .classList.toggle("hidden", id !== screen);
-    });
+  currentScreen = screen;
+
+  [
+    "home", "setup", "lobby",
+    "promptScreen", "songScreen", "readyScreen"
+  ].forEach(id => {
+    $(id).classList.toggle("hidden", id !== screen);
+  });
+}
+
+function setMessage(id, text, success = false) {
+  $(id).textContent = text;
+  $(id).className =
+    "message " + (success ? "success" : "error");
 }
 
 function openSetup(newMode) {
   mode = newMode;
 
-  document.getElementById("setupTitle").textContent =
+  $("setupTitle").textContent =
     mode === "create" ? "Create Room" : "Join Room";
 
-  document.getElementById("roomCode")
-    .classList.toggle("hidden", mode === "create");
+  $("roomCode").classList.toggle(
+    "hidden", mode === "create"
+  );
 
-  document.getElementById("message").textContent = "";
+  $("message").textContent = "";
+  $("connectionMessage").textContent = "";
 
   renderAvatars();
   showScreen("setup");
 }
 
 function renderAvatars() {
-  const container = document.getElementById("avatars");
+  const container = $("avatars");
   container.replaceChildren();
 
   characters.forEach(character => {
     const button = document.createElement("button");
 
     button.textContent = character;
+
     button.className = "avatar" +
       (character === selectedAvatar ? " selected" : "");
 
@@ -276,30 +384,28 @@ async function signIn() {
 
   if (!data.session) {
     const result = await db.auth.signInAnonymously();
+
     if (result.error) throw result.error;
   }
 }
 
 async function enterRoom() {
-  const username =
-    document.getElementById("username").value.trim();
+  const username = $("username").value.trim();
 
-  const code =
-    document.getElementById("roomCode")
-      .value.trim().toUpperCase();
+  const code = $("roomCode")
+    .value.trim().toUpperCase();
 
-  const message = document.getElementById("message");
-  const button = document.getElementById("continueButton");
+  const button = $("continueButton");
 
-  message.textContent = "";
+  $("message").textContent = "";
 
   if (!username) {
-    message.textContent = "Enter a username first.";
+    setMessage("message", "Enter a username first.");
     return;
   }
 
   if (mode === "join" && code.length !== 6) {
-    message.textContent = "Enter a valid room code.";
+    setMessage("message", "Enter a valid room code.");
     return;
   }
 
@@ -329,37 +435,31 @@ async function enterRoom() {
     activeCode = result.data;
     settingsRoom = "";
     promptRoom = "";
+    songRoom = "";
+    currentRound = 0;
+    latestState = null;
 
-    document.getElementById("displayCode")
-      .textContent = activeCode;
+    $("displayCode").textContent = activeCode;
+    $("playerName").textContent = username;
+    $("playerAvatar").textContent = selectedAvatar;
 
-    document.getElementById("playerName")
-      .textContent = username;
+    $("lobbyMessage").textContent =
+      "Share this code with your friends.";
 
-    document.getElementById("playerAvatar")
-      .textContent = selectedAvatar;
-
-    document.getElementById("lobbyMessage")
-      .textContent = "Share this code with your friends.";
-
-    document.getElementById("hostSettings")
-      .classList.add("hidden");
-
-    document.getElementById("settingsMessage")
-      .textContent = "";
-
-    document.getElementById("playerList")
-      .replaceChildren();
-
-    document.getElementById("playerCount")
-      .textContent = "0";
+    $("hostSettings").classList.add("hidden");
+    $("settingsMessage").textContent = "";
+    $("playerList").replaceChildren();
+    $("playerCount").textContent = "0";
 
     showScreen("lobby");
-    await updateLobby();
+
+    await updateGame();
 
   } catch (error) {
-    message.textContent =
-      error.message || "Something went wrong.";
+    setMessage(
+      "message",
+      error.message || "Something went wrong."
+    );
   } finally {
     button.disabled = false;
     button.textContent = "Continue";
@@ -370,146 +470,99 @@ async function copyRoomCode() {
   try {
     await navigator.clipboard.writeText(activeCode);
 
-    document.getElementById("lobbyMessage")
-      .textContent = "Room code copied!";
+    $("lobbyMessage").textContent =
+      "Room code copied!";
   } catch {
-    document.getElementById("lobbyMessage")
-      .textContent = "Room code: " + activeCode;
+    $("lobbyMessage").textContent =
+      "Room code: " + activeCode;
   }
 }
 
-async function updateLobby() {
-  if (!db || !activeCode || lobbyLoading) return;
+function renderLobby(data) {
+  const players = data.players || [];
 
-  const lobbyHidden =
-    document.getElementById("lobby")
-      .classList.contains("hidden");
+  $("playerCount").textContent = players.length;
 
-  const promptHidden =
-    document.getElementById("promptScreen")
-      .classList.contains("hidden");
+  const list = $("playerList");
+  list.replaceChildren();
 
-  if (lobbyHidden && promptHidden) return;
+  players.forEach(player => {
+    const row = document.createElement("div");
 
-  lobbyLoading = true;
-  const requestedCode = activeCode;
+    row.className = "player-row";
 
-  try {
-    const { data, error } = await db.rpc("get_lobby", {
-      p_code: requestedCode
-    });
+    row.textContent =
+      player.avatar + " " + player.username +
+      (player.is_host ? " 👑 Host" : "") +
+      (player.is_you ? " (You)" : "");
 
-    if (error) throw error;
-    if (activeCode !== requestedCode) return;
+    list.appendChild(row);
+  });
 
-    if (data.status === "prompts") {
-      openPromptScreen(data);
-      return;
-    }
+  const me = players.find(player => player.is_you);
+  const isHost = Boolean(me && me.is_host);
 
-    if (data.status !== "lobby") return;
+  $("hostSettings").classList.toggle(
+    "hidden", !isHost
+  );
 
-    const players = data.players || [];
-    const list = document.getElementById("playerList");
+  if (isHost && settingsRoom !== activeCode) {
+    $("promptsPerPlayer").value =
+      data.prompts_per_player;
 
-    document.getElementById("playerCount")
-      .textContent = players.length;
+    $("ratingSeconds").value =
+      data.rating_seconds;
 
-    list.replaceChildren();
-
-    players.forEach(player => {
-      const row = document.createElement("div");
-
-      row.className = "player-row";
-
-      row.textContent =
-        player.avatar + " " + player.username +
-        (player.is_host ? " 👑 Host" : "") +
-        (player.is_you ? " (You)" : "");
-
-      list.appendChild(row);
-    });
-
-    const me = players.find(player => player.is_you);
-    const isHost = Boolean(me && me.is_host);
-
-    document.getElementById("hostSettings")
-      .classList.toggle("hidden", !isHost);
-
-    if (isHost && settingsRoom !== requestedCode) {
-      document.getElementById("promptsPerPlayer")
-        .value = data.prompts_per_player;
-
-      document.getElementById("ratingSeconds")
-        .value = data.rating_seconds;
-
-      settingsRoom = requestedCode;
-    }
-
-    if (isHost) {
-      calculateRounds();
-    }
-
-  } catch (error) {
-    console.error("Lobby update failed:", error);
-  } finally {
-    lobbyLoading = false;
+    settingsRoom = activeCode;
   }
+
+  if (isHost) calculateRounds();
 }
 
 function calculateRounds() {
-  const count = Number(
-    document.getElementById("playerCount").textContent
-  );
+  const count = Number($("playerCount").textContent);
 
-  const prompts = Number(
-    document.getElementById("promptsPerPlayer").value
-  );
+  const prompts = Number($("promptsPerPlayer").value);
 
-  document.getElementById("totalRounds").value =
-    count * prompts;
+  $("totalRounds").value = count * prompts;
 }
 
-document.getElementById("promptsPerPlayer")
-  .addEventListener("input", calculateRounds);
+$("promptsPerPlayer").addEventListener(
+  "input", calculateRounds
+);
 
 async function saveSettings() {
-  if (settingsBusy || !activeCode) return;
+  if (settingsBusy || !activeCode) return false;
 
-  const message =
-    document.getElementById("settingsMessage");
-
-  const prompts = Number(
-    document.getElementById("promptsPerPlayer").value
-  );
-
-  const seconds = Number(
-    document.getElementById("ratingSeconds").value
-  );
+  const prompts = Number($("promptsPerPlayer").value);
+  const seconds = Number($("ratingSeconds").value);
 
   if (!Number.isInteger(prompts) ||
       prompts < 1 || prompts > 10) {
-    message.textContent = "Choose 1 to 10 prompts.";
-    return;
+    setMessage("settingsMessage", "Choose 1 to 10 prompts.");
+    return false;
   }
 
   if (!Number.isInteger(seconds) ||
       seconds < 30 || seconds > 600) {
-    message.textContent =
-      "Choose a rating time from 30 to 600 seconds.";
-    return;
+    setMessage(
+      "settingsMessage",
+      "Choose a rating time from 30 to 600 seconds."
+    );
+    return false;
   }
 
   settingsBusy = true;
-  message.textContent = "Saving...";
+
+  $("settingsMessage").textContent = "Saving...";
 
   try {
+    calculateRounds();
+
     const { error } = await db.rpc(
       "update_room_settings", {
         p_code: activeCode,
-        p_total_rounds: Number(
-          document.getElementById("totalRounds").value
-        ),
+        p_total_rounds: Number($("totalRounds").value),
         p_prompts_per_player: prompts,
         p_rating_seconds: seconds
       }
@@ -517,87 +570,112 @@ async function saveSettings() {
 
     if (error) throw error;
 
-    message.textContent = "Settings saved!";
-    message.style.color = "#86efac";
+    setMessage("settingsMessage", "Settings saved!", true);
+
+    return true;
 
   } catch (error) {
-    message.textContent = error.message;
-    message.style.color = "#fca5a5";
+    setMessage("settingsMessage", error.message);
+    return false;
   } finally {
     settingsBusy = false;
   }
 }
 
 async function startGame() {
-  if (!activeCode || settingsBusy) return;
+  if (!activeCode || settingsBusy || gameStarting) return;
 
-  const message =
-    document.getElementById("settingsMessage");
+  const button = $("startButton");
 
-  const button =
-    document.getElementById("startButton");
-
+  gameStarting = true;
   button.disabled = true;
+  button.textContent = "Starting...";
 
   try {
+    const saved = await saveSettings();
+
+    if (!saved) return;
+
     const { error } = await db.rpc("start_game", {
       p_code: activeCode
     });
 
     if (error) throw error;
 
-    message.textContent = "Game started!";
-    message.style.color = "#86efac";
-
-    await updateLobby();
+    await updateGame();
 
   } catch (error) {
-    message.textContent = error.message;
-    message.style.color = "#fca5a5";
+    setMessage("settingsMessage", error.message);
   } finally {
+    gameStarting = false;
     button.disabled = false;
+    button.textContent = "Start Game";
   }
 }
 
-function openPromptScreen(data) {
+function updateProgress(barId, textId, completed, total, label) {
+  completed = Number(completed) || 0;
+  total = Number(total) || 0;
+
+  const percent = total > 0
+    ? Math.min(100, completed / total * 100)
+    : 0;
+
+  $(barId).style.width = percent + "%";
+
+  $(textId).textContent =
+    completed + " / " + total + " players " + label;
+}
+
+function renderPromptScreen(state) {
   showScreen("promptScreen");
 
-  if (promptRoom === activeCode) return;
+  if (promptRoom !== activeCode) {
+    promptRoom = activeCode;
 
-  promptRoom = activeCode;
+    const container = $("promptInputs");
+    container.replaceChildren();
 
-  const container =
-    document.getElementById("promptInputs");
+    $("promptMessage").textContent = "";
 
-  container.replaceChildren();
+    for (let i = 0; i < state.prompts_per_player; i++) {
+      const input = document.createElement("input");
 
-  document.getElementById("promptMessage")
-    .textContent = "";
+      input.type = "text";
+      input.placeholder = "Prompt " + (i + 1);
+      input.maxLength = 250;
+      input.className = "gamePrompt";
 
-  document.getElementById("promptProgress")
-    .textContent = "";
-
-  document.getElementById("submitPromptButton")
-    .disabled = false;
-
-  for (let i = 0; i < data.prompts_per_player; i++) {
-    const input = document.createElement("input");
-
-    input.type = "text";
-    input.placeholder = "Prompt " + (i + 1);
-    input.maxLength = 250;
-    input.className = "gamePrompt";
-
-    container.appendChild(input);
+      container.appendChild(input);
+    }
   }
+
+  if (state.you_submitted_prompts) {
+    $("promptInputs").classList.add("hidden");
+    $("submitPromptButton").classList.add("hidden");
+
+    setMessage(
+      "promptMessage",
+      "Prompts submitted! Waiting for other players.",
+      true
+    );
+  } else {
+    $("promptInputs").classList.remove("hidden");
+    $("submitPromptButton").classList.remove("hidden");
+    $("submitPromptButton").disabled = promptBusy;
+  }
+
+  updateProgress(
+    "promptProgressBar",
+    "promptProgress",
+    state.prompts_submitted,
+    state.player_count,
+    "submitted prompts"
+  );
 }
 
 async function submitPrompts() {
-  const message =
-    document.getElementById("promptMessage");
-
-  const button =
-    document.getElementById("submitPromptButton");
+  if (promptBusy || !activeCode) return;
 
   const prompts = Array.from(
     document.querySelectorAll(".gamePrompt")
@@ -605,13 +683,15 @@ async function submitPrompts() {
 
   if (!prompts.length ||
       prompts.some(prompt => !prompt)) {
-    message.textContent =
-      "Please fill in every prompt.";
-    message.style.color = "#fca5a5";
+    setMessage(
+      "promptMessage",
+      "Please fill in every prompt."
+    );
     return;
   }
 
-  button.disabled = true;
+  promptBusy = true;
+  $("submitPromptButton").disabled = true;
 
   try {
     const { error } = await db.rpc("submit_prompts", {
@@ -621,18 +701,244 @@ async function submitPrompts() {
 
     if (error) throw error;
 
-    document.querySelectorAll(".gamePrompt")
-      .forEach(input => input.disabled = true);
+    $("promptInputs").classList.add("hidden");
+    $("submitPromptButton").classList.add("hidden");
 
-    message.textContent =
-      "Prompts submitted! Waiting for other players.";
+    setMessage(
+      "promptMessage",
+      "Prompts submitted! Waiting for other players.",
+      true
+    );
 
-    message.style.color = "#86efac";
+    await updateGame();
 
   } catch (error) {
-    message.textContent = error.message;
-    message.style.color = "#fca5a5";
-    button.disabled = false;
+    setMessage("promptMessage", error.message);
+  } finally {
+    promptBusy = false;
+    $("submitPromptButton").disabled = false;
+  }
+}
+
+function renderSongScreen(state) {
+  currentRound = Number(state.current_round);
+
+  const roundKey = activeCode + ":" + currentRound;
+
+  if (songRoom !== roundKey) {
+    songRoom = roundKey;
+
+    $("songTitle").value = "";
+    $("songLink").value = "";
+    $("songMessage").textContent = "";
+  }
+
+  $("roundLabel").textContent =
+    "ROUND " + currentRound +
+    " OF " + state.total_rounds;
+
+  $("currentPrompt").textContent =
+    state.current_prompt || "Loading prompt...";
+
+  showScreen("songScreen");
+
+  $("songForm").classList.toggle(
+    "hidden", Boolean(state.you_submitted_song)
+  );
+
+  if (state.you_submitted_song) {
+    setMessage(
+      "songMessage",
+      "Song submitted! Waiting for other players.",
+      true
+    );
+  }
+
+  $("submitSongButton").disabled = songBusy;
+
+  updateProgress(
+    "songProgressBar",
+    "songProgress",
+    state.songs_submitted,
+    state.player_count,
+    "submitted songs"
+  );
+}
+
+function openYouTube() {
+  window.open(
+    "https://www.youtube.com/",
+    "_blank",
+    "noopener,noreferrer"
+  );
+}
+
+function getYouTubeId(value) {
+  value = value.trim();
+
+  if (/^[A-Za-z0-9_-]{11}$/.test(value)) {
+    return value;
+  }
+
+  try {
+    const url = new URL(value);
+
+    const host = url.hostname.toLowerCase();
+
+    let id = "";
+
+    if (host === "youtu.be") {
+      id = url.pathname.split("/")[1];
+    } else if (
+      host === "youtube.com" ||
+      host === "www.youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "music.youtube.com"
+    ) {
+      id = url.searchParams.get("v") || "";
+
+      if (!id) {
+        const parts = url.pathname.split("/");
+
+        if (
+          ["shorts", "embed", "live"].includes(parts[1])
+        ) {
+          id = parts[2] || "";
+        }
+      }
+    }
+
+    return /^[A-Za-z0-9_-]{11}$/.test(id)
+      ? id
+      : null;
+
+  } catch {
+    return null;
+  }
+}
+
+async function submitSong() {
+  if (songBusy || !activeCode || currentRound < 1) return;
+
+  const title = $("songTitle").value.trim();
+  const videoId = getYouTubeId($("songLink").value);
+
+  if (!title) {
+    setMessage("songMessage", "Enter the song title.");
+    return;
+  }
+
+  if (!videoId) {
+    setMessage(
+      "songMessage",
+      "Paste a valid YouTube video link."
+    );
+    return;
+  }
+
+  songBusy = true;
+  $("submitSongButton").disabled = true;
+
+  try {
+    const { error } = await db.rpc("submit_song", {
+      p_code: activeCode,
+      p_youtube_id: videoId,
+      p_song_title: title,
+      p_round_number: currentRound
+    });
+
+    if (error) throw error;
+
+    $("songForm").classList.add("hidden");
+
+    setMessage(
+      "songMessage",
+      "Song submitted! Waiting for other players.",
+      true
+    );
+
+    await updateGame();
+
+  } catch (error) {
+    setMessage("songMessage", error.message);
+  } finally {
+    songBusy = false;
+    $("submitSongButton").disabled = false;
+  }
+}
+
+function renderReadyScreen(state) {
+  $("readyPrompt").textContent =
+    state.current_prompt || "";
+
+  $("readyProgress").textContent =
+    state.songs_submitted + " / " +
+    state.player_count + " songs submitted";
+
+  showScreen("readyScreen");
+}
+
+async function updateGame() {
+  if (!db || !activeCode || lobbyLoading) return;
+
+  if (["home", "setup"].includes(currentScreen)) return;
+
+  lobbyLoading = true;
+
+  const requestedCode = activeCode;
+
+  try {
+    const { data: state, error } = await db.rpc(
+      "get_game_state", {
+        p_code: requestedCode
+      }
+    );
+
+    if (error) throw error;
+
+    if (activeCode !== requestedCode) return;
+
+    latestState = state;
+
+    if (state.phase === "lobby") {
+      const result = await db.rpc("get_lobby", {
+        p_code: requestedCode
+      });
+
+      if (result.error) throw result.error;
+
+      if (activeCode !== requestedCode) return;
+
+      showScreen("lobby");
+      renderLobby(result.data);
+
+    } else if (state.phase === "prompts") {
+      renderPromptScreen(state);
+
+    } else if (state.phase === "song_selection") {
+      renderSongScreen(state);
+
+    } else if (state.phase === "songs_ready") {
+      renderReadyScreen(state);
+
+    } else {
+      throw new Error(
+        "Unsupported game phase: " + state.phase
+      );
+    }
+
+    $("connectionMessage").textContent = "";
+
+  } catch (error) {
+    if (activeCode === requestedCode) {
+      $("connectionMessage").textContent =
+        "Game update failed: " + error.message;
+    }
+
+    console.error(error);
+
+  } finally {
+    lobbyLoading = false;
   }
 }
 
@@ -640,10 +946,16 @@ function goHome() {
   activeCode = "";
   promptRoom = "";
   settingsRoom = "";
+  songRoom = "";
+  currentRound = 0;
+  latestState = null;
+
+  $("connectionMessage").textContent = "";
+
   showScreen("home");
 }
 
-setInterval(updateLobby, 3000);
+setInterval(updateGame, 2000);
 
 </script>
 </body>
