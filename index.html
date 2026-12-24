@@ -1,70 +1,395 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Who Put This Bullsh**</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
   <style>
     * {
       box-sizing: border-box;
     }
+
     body {
       margin: 0;
-      min-height: 100vh;
-      background: linear-gradient(145deg, #110b20, #30134d);
+      min-height: 100dvh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: linear-gradient(135deg, #090511, #261044, #11091e);
       color: white;
       font-family: Arial, sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
       text-align: center;
+      padding: 24px;
     }
-    main {
-      width: 90%;
-      max-width: 400px;
+
+    .container {
+      width: 100%;
+      max-width: 450px;
     }
+
     h1 {
-      font-size: 64px;
-      color: #d9a3ff;
-      margin: 10px 0;
+      font-size: clamp(36px, 9vw, 64px);
+      line-height: 1.05;
+      margin: 20px 0;
     }
+
     p {
-      color: #c5b5d9;
-      margin-bottom: 35px;
+      color: #c4b5d9;
+      line-height: 1.5;
     }
+
+    .logo {
+      font-size: 70px;
+    }
+
     button {
       width: 100%;
-      padding: 18px;
-      margin: 8px 0;
+      padding: 17px;
+      margin-top: 12px;
       border: none;
-      border-radius: 16px;
+      border-radius: 14px;
       font-size: 18px;
       font-weight: bold;
       cursor: pointer;
-    }
-    .create {
       background: #9333ea;
       color: white;
     }
-    .join {
-      background: #292039;
+
+    button.secondary {
+      background: #ffffff12;
+      border: 1px solid #ffffff30;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+
+    input {
+      width: 100%;
+      padding: 16px;
+      margin-top: 12px;
+      border-radius: 12px;
+      border: 1px solid #ffffff30;
+      background: #ffffff10;
       color: white;
-      border: 1px solid #78559c;
+      font-size: 16px;
+    }
+
+    input::placeholder {
+      color: #b8a9c9;
+    }
+
+    .avatars {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 18px 0;
+    }
+
+    .avatar {
+      font-size: 30px;
+      padding: 12px 0;
+      margin: 0;
+      background: #ffffff10;
+      border: 2px solid transparent;
+    }
+
+    .avatar.selected {
+      border-color: #c084fc;
+      background: #9333ea50;
+    }
+
+    .room-code {
+      font-size: 48px;
+      letter-spacing: 8px;
+      font-weight: bold;
+      color: #d8b4fe;
+      margin: 25px 0;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    #message {
+      color: #fca5a5;
+      overflow-wrap: anywhere;
     }
   </style>
 </head>
+
 <body>
-  <main>
-    <div style="font-size:70px">🎧</div>
-    <h1>Who Put This Bullsh**</h1>
-    <p>Pick a song. Rate the vibes. Rule the aux.</p>
-    <button class="create" onclick="alert('Multiplayer coming next!')">
-      Create Room
-    </button>
-    <button class="join" onclick="alert('Multiplayer coming next!')">
-      Join Room
-    </button>
+
+  <main class="container">
+
+    <section id="home">
+      <div class="logo">🎧</div>
+
+      <h1>Who Put This Bullsh**</h1>
+
+      <p>Pick a song. Rate the vibes. Rule the aux.</p>
+
+      <button onclick="openSetup('create')">
+        Create Room
+      </button>
+
+      <button class="secondary" onclick="openSetup('join')">
+        Join Room
+      </button>
+    </section>
+
+    <section id="setup" class="hidden">
+
+      <h2 id="setupTitle">Create Room</h2>
+
+      <input
+        id="roomCode"
+        class="hidden"
+        placeholder="Enter room code"
+        maxlength="6"
+        autocomplete="off"
+      >
+
+      <input
+        id="username"
+        placeholder="Enter your username"
+        maxlength="24"
+        autocomplete="off"
+      >
+
+      <p>Choose your character</p>
+
+      <div class="avatars" id="avatars"></div>
+
+      <button id="continueButton" onclick="enterRoom()">
+        Continue
+      </button>
+
+      <button class="secondary" onclick="goHome()">
+        Back
+      </button>
+
+      <p id="message" role="alert"></p>
+
+    </section>
+
+    <section id="lobby" class="hidden">
+
+      <h2>You're in!</h2>
+
+      <div id="playerAvatar" class="logo"></div>
+
+      <h2 id="playerName"></h2>
+
+      <p>Room code</p>
+
+      <div id="displayCode" class="room-code"></div>
+
+      <button onclick="copyRoomCode()">
+        Copy Room Code
+      </button>
+
+      <p id="lobbyMessage">
+        Share this code with your friends.
+      </p>
+
+      <button class="secondary" onclick="goHome()">
+        Back to Home
+      </button>
+
+    </section>
+
   </main>
+
+  <script>
+
+    const SUPABASE_URL = "https://pnqobhmcecndgdeughdw.supabase.co/rest/v1/";
+
+    const SUPABASE_KEY = "sb_publishable_20HmvN6AxpHUuu5_qNMsgg_2kA0K9xa";
+
+    let db;
+
+    let mode = "create";
+    let selectedAvatar = "😎";
+    let activeCode = "";
+
+    const characters = [
+      "😎", "🤡", "👽", "💀",
+      "👻", "🤖", "🐸", "🐵",
+      "🦆", "🐷", "😈", "🦖"
+    ];
+
+    function showScreen(screen) {
+      ["home", "setup", "lobby"].forEach(id => {
+        document.getElementById(id)
+          .classList.toggle("hidden", id !== screen);
+      });
+    }
+
+    function openSetup(newMode) {
+      mode = newMode;
+
+      document.getElementById("setupTitle").textContent =
+        mode === "create" ? "Create Room" : "Join Room";
+
+      document.getElementById("roomCode")
+        .classList.toggle("hidden", mode === "create");
+
+      document.getElementById("message").textContent = "";
+
+      renderAvatars();
+      showScreen("setup");
+    }
+
+    function renderAvatars() {
+      const container = document.getElementById("avatars");
+
+      container.replaceChildren();
+
+      characters.forEach(character => {
+        const button = document.createElement("button");
+
+        button.textContent = character;
+
+        button.className =
+          "avatar" +
+          (character === selectedAvatar ? " selected" : "");
+
+        button.onclick = () => {
+          selectedAvatar = character;
+          renderAvatars();
+        };
+
+        container.appendChild(button);
+      });
+    }
+
+    async function signIn() {
+
+      if (!db) {
+        db = window.supabase.createClient(
+          SUPABASE_URL,
+          SUPABASE_KEY
+        );
+      }
+
+      const { data, error } = await db.auth.getSession();
+
+      if (error) throw error;
+
+      if (!data.session) {
+        const result = await db.auth.signInAnonymously();
+
+        if (result.error) throw result.error;
+      }
+    }
+
+    async function enterRoom() {
+
+      const username =
+        document.getElementById("username").value.trim();
+
+      const code =
+        document.getElementById("roomCode")
+          .value.trim().toUpperCase();
+
+      const message = document.getElementById("message");
+
+      const button =
+        document.getElementById("continueButton");
+
+      message.textContent = "";
+
+      if (!username) {
+        message.textContent = "Enter a username first.";
+        return;
+      }
+
+      if (mode === "join" && code.length !== 6) {
+        message.textContent = "Enter a valid room code.";
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = "Connecting...";
+
+      try {
+
+        await signIn();
+
+        let result;
+
+        if (mode === "create") {
+
+          result = await db.rpc("create_room", {
+            p_username: username,
+            p_avatar: selectedAvatar
+          });
+
+        } else {
+
+          result = await db.rpc("join_room", {
+            p_code: code,
+            p_username: username,
+            p_avatar: selectedAvatar
+          });
+
+        }
+
+        if (result.error) throw result.error;
+
+        activeCode = result.data;
+
+        document.getElementById("displayCode")
+          .textContent = activeCode;
+
+        document.getElementById("playerName")
+          .textContent = username;
+
+        document.getElementById("playerAvatar")
+          .textContent = selectedAvatar;
+
+        document.getElementById("lobbyMessage")
+          .textContent = "Share this code with your friends.";
+
+        showScreen("lobby");
+
+      } catch (error) {
+
+        message.textContent =
+          error.message || "Something went wrong.";
+
+      } finally {
+
+        button.disabled = false;
+        button.textContent = "Continue";
+
+      }
+    }
+
+    async function copyRoomCode() {
+
+      try {
+        await navigator.clipboard.writeText(activeCode);
+
+        document.getElementById("lobbyMessage")
+          .textContent = "Room code copied!";
+
+      } catch {
+        document.getElementById("lobbyMessage")
+          .textContent = "Room code: " + activeCode;
+      }
+    }
+
+    function goHome() {
+      showScreen("home");
+    }
+
+  </script>
+
 </body>
 </html>
