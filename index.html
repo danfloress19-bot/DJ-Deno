@@ -196,6 +196,8 @@
       <p id="lobbyMessage">
         Share this code with your friends.
       </p>
+      <h2>Players (<span id="playerCount">0</span>/12)</h2>
+<div id="playerList"></div>
 
       <button class="secondary" onclick="goHome()">
         Back to Home
@@ -385,6 +387,61 @@
       }
     }
 
+    let lobbyLoading = false;
+
+async function updateLobby() {
+  if (!db || !activeCode || lobbyLoading) return;
+
+  if (document.getElementById("lobby")
+      .classList.contains("hidden")) return;
+
+  lobbyLoading = true;
+  const requestedCode = activeCode;
+
+  try {
+    const { data, error } = await db.rpc("get_lobby", {
+      p_code: requestedCode
+    });
+
+    if (error) throw error;
+    if (activeCode !== requestedCode) return;
+
+    const players = data.players || [];
+    const list = document.getElementById("playerList");
+
+    document.getElementById("playerCount")
+      .textContent = players.length;
+
+    list.replaceChildren();
+
+    players.forEach(player => {
+      const row = document.createElement("div");
+
+      row.style.cssText = `
+        background: #ffffff10;
+        padding: 14px;
+        margin: 8px 0;
+        border-radius: 12px;
+        text-align: left;
+        font-size: 18px;
+      `;
+
+      row.textContent =
+        player.avatar + " " + player.username +
+        (player.is_host ? " 👑 Host" : "") +
+        (player.is_you ? " (You)" : "");
+
+      list.appendChild(row);
+    });
+
+  } catch (error) {
+    console.error("Lobby update failed:", error);
+  } finally {
+    lobbyLoading = false;
+  }
+}
+
+setInterval(updateLobby, 3000);
     function goHome() {
       showScreen("home");
     }
