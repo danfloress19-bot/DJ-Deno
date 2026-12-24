@@ -177,6 +177,22 @@
 
     </section>
 
+   <section id="promptScreen" class="hidden">
+  <h2>Submit Your Prompts 🎵</h2>
+
+  <p>Write your own music challenges.
+     Your prompts will remain anonymous.</p>
+
+  <div id="promptInputs"></div>
+
+  <button onclick="submitPrompts()">
+    Submit Prompts
+  </button>
+
+  <p id="promptMessage"></p>
+
+  <p id="promptProgress"></p>
+</section>
     <section id="lobby" class="hidden">
 
       <h2>You're in!</h2>
@@ -429,6 +445,67 @@ async function updateLobby() {
     if (error) throw error;
     if (activeCode !== requestedCode) return;
 
+    let promptRoom = "";
+
+function openPromptScreen(data) {
+  document.getElementById("lobby")
+    .classList.add("hidden");
+
+  document.getElementById("promptScreen")
+    .classList.remove("hidden");
+
+  if (promptRoom === activeCode) return;
+
+  promptRoom = activeCode;
+
+  const container = document.getElementById("promptInputs");
+  container.replaceChildren();
+
+  for (let i = 0; i < data.prompts_per_player; i++) {
+    const input = document.createElement("input");
+
+    input.type = "text";
+    input.placeholder = "Prompt " + (i + 1);
+    input.maxLength = 250;
+    input.className = "gamePrompt";
+
+    container.appendChild(input);
+  }
+}
+
+async function submitPrompts() {
+  const message = document.getElementById("promptMessage");
+
+  const prompts = Array.from(
+    document.querySelectorAll(".gamePrompt")
+  ).map(input => input.value.trim());
+
+  if (prompts.some(prompt => !prompt)) {
+    message.textContent = "Please fill in every prompt.";
+    return;
+  }
+
+  try {
+    const { error } = await db.rpc("submit_prompts", {
+      p_code: activeCode,
+      p_prompts: prompts
+    });
+
+    if (error) throw error;
+
+    document.querySelectorAll(".gamePrompt")
+      .forEach(input => input.disabled = true);
+
+    message.textContent =
+      "Prompts submitted! Waiting for other players.";
+
+    message.style.color = "#86efac";
+
+  } catch (error) {
+    message.textContent = error.message;
+    message.style.color = "#fca5a5";
+  }
+}
     const players = data.players || [];
     const list = document.getElementById("playerList");
 
@@ -521,6 +598,67 @@ async function loadHostSettings() {
   }
 }
 
+ let promptRoom = "";
+
+function openPromptScreen(data) {
+  document.getElementById("lobby")
+    .classList.add("hidden");
+
+  document.getElementById("promptScreen")
+    .classList.remove("hidden");
+
+  if (promptRoom === activeCode) return;
+
+  promptRoom = activeCode;
+
+  const container = document.getElementById("promptInputs");
+  container.replaceChildren();
+
+  for (let i = 0; i < data.prompts_per_player; i++) {
+    const input = document.createElement("input");
+
+    input.type = "text";
+    input.placeholder = "Prompt " + (i + 1);
+    input.maxLength = 250;
+    input.className = "gamePrompt";
+
+    container.appendChild(input);
+  }
+}
+
+async function submitPrompts() {
+  const message = document.getElementById("promptMessage");
+
+  const prompts = Array.from(
+    document.querySelectorAll(".gamePrompt")
+  ).map(input => input.value.trim());
+
+  if (prompts.some(prompt => !prompt)) {
+    message.textContent = "Please fill in every prompt.";
+    return;
+  }
+
+  try {
+    const { error } = await db.rpc("submit_prompts", {
+      p_code: activeCode,
+      p_prompts: prompts
+    });
+
+    if (error) throw error;
+
+    document.querySelectorAll(".gamePrompt")
+      .forEach(input => input.disabled = true);
+
+    message.textContent =
+      "Prompts submitted! Waiting for other players.";
+
+    message.style.color = "#86efac";
+
+  } catch (error) {
+    message.textContent = error.message;
+    message.style.color = "#fca5a5";
+  }
+}   
 async function startGame() {
   const message = document.getElementById("settingsMessage");
 
